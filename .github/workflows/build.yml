@@ -11,8 +11,20 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Ekstrak project.zip
-        run: unzip -q project.zip -d src
+      - name: Ekstrak project.zip dan Cari Direktori Gradle
+        id: find-gradle
+        run: |
+          unzip -q project.zip -d src
+          SETTINGS_FILE=$(find src -maxdepth 4 -not -path "*/node_modules/*" \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | awk '{ print length, $0 }' | sort -n | cut -d" " -f2- | head -n 1)
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: File settings.gradle tidak ditemukan di dalam project.zip!"
+            echo "Struktur isi folder src:"
+            find src -maxdepth 3
+            exit 1
+          fi
+          GRADLE_DIR=$(dirname "$SETTINGS_FILE")
+          echo "Direktori Gradle ditemukan di: $GRADLE_DIR"
+          echo "gradle_dir=$GRADLE_DIR" >> $GITHUB_OUTPUT
 
       - name: Set up JDK
         uses: actions/setup-java@v5
@@ -26,11 +38,17 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build APK
-        working-directory: src
-        run: gradle assembleDebug
+        working-directory: ${{ steps.find-gradle.outputs.gradle_dir }}
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v5
         with:
           name: praktis-apk
-          path: src/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.find-gradle.outputs.gradle_dir }}/app/build/outputs/apk/debug/app-debug.apk
